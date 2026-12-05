@@ -6,6 +6,8 @@
   <link rel="icon" type="image/x-icon" href="favicon.ico">
   <title>The Libredel</title>
   <style>
+    html { background-color: white; } /* keeps body's own background so the blend sees it */
+
     html, body {
       margin: 0;
       height: 100%;
@@ -25,6 +27,15 @@
       align-items: center;
     }
 
+    canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      mix-blend-mode: difference;
+      pointer-events: none;
+    }
+
     img {
       width: min(200px, 60vmin);
       height: min(200px, 60vmin);
@@ -34,5 +45,77 @@
 </head>
 <body>
   <img src="logo.jpg" alt="The Libredel">
+  <canvas id="fx"></canvas>
+  <script>
+    // Each drag paints a soft-edged circular brush; the painted area is inverted.
+    // Painting over already-inverted area on a later drag flips it back.
+    const view = document.getElementById('fx');
+    const vctx = view.getContext('2d');
+    const base = document.createElement('canvas');   // committed inversions (grayscale mask)
+    const stroke = document.createElement('canvas'); // current drag
+    const bctx = base.getContext('2d');
+    const sctx = stroke.getContext('2d');
+    let dpr = 1, drawing = false, last = null;
+
+    function fill(ctx) { ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height); }
+
+    function resize() {
+      dpr = window.devicePixelRatio || 1;
+      const w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr);
+      if (view.width === w && view.height === h) return;
+      const old = document.createElement('canvas');
+      old.width = base.width; old.height = base.height;
+      old.getContext('2d').drawImage(base, 0, 0);
+      for (const c of [view, base, stroke]) { c.width = w; c.height = h; }
+      fill(bctx); fill(sctx);
+      if (old.width) bctx.drawImage(old, 0, 0, w, h);
+      render();
+    }
+
+    function stamp(x, y) {
+      const r = Math.max(60, Math.min(innerWidth, innerHeight) * 0.12) * dpr;
+      const g = sctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, '#fff'); g.addColorStop(0.5, '#fff'); g.addColorStop(1, '#000');
+      sctx.globalCompositeOperation = 'lighten'; // overlap within a drag doesn't double-invert
+      sctx.fillStyle = g;
+      sctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+
+    function render() {
+      vctx.globalCompositeOperation = 'source-over';
+      vctx.drawImage(base, 0, 0);
+      vctx.globalCompositeOperation = 'difference'; // base XOR stroke
+      vctx.drawImage(stroke, 0, 0);
+    }
+
+    function move(x, y) {
+      x *= dpr; y *= dpr;
+      const r = Math.max(60, Math.min(innerWidth, innerHeight) * 0.12) * dpr;
+      const step = r / 4;
+      if (last) {
+        const dx = x - last.x, dy = y - last.y, n = Math.ceil(Math.hypot(dx, dy) / step);
+        for (let i = 1; i <= n; i++) stamp(last.x + dx * i / n, last.y + dy * i / n);
+      } else stamp(x, y);
+      last = { x, y };
+      render();
+    }
+
+    function end() {
+      if (!drawing) return;
+      drawing = false; last = null;
+      render();
+      bctx.globalCompositeOperation = 'copy';
+      bctx.drawImage(view, 0, 0); // commit result
+      fill(sctx);
+      render();
+    }
+
+    addEventListener('pointerdown', e => { drawing = true; last = null; move(e.clientX, e.clientY); });
+    addEventListener('pointermove', e => { if (drawing) move(e.clientX, e.clientY); });
+    addEventListener('pointerup', end);
+    addEventListener('pointercancel', end);
+    addEventListener('resize', resize);
+    resize();
+  </script>
 </body>
 </html>
