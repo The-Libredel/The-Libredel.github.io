@@ -47,17 +47,20 @@
   <img src="logo.jpg" alt="The Libredel">
   <canvas id="fx"></canvas>
   <script>
-    // Each drag paints a soft-edged circular brush; the painted area is inverted.
-    // Painting over already-inverted area on a later drag flips it back.
+    // Each drag paints a soft-edged circular brush with a theme. Drags alternate:
+    // 1st = dark theme (black background, white logo), 2nd = light theme, and so on.
+    // Painting sets the theme absolutely; it doesn't toggle what is underneath.
     const view = document.getElementById('fx');
     const vctx = view.getContext('2d');
-    const base = document.createElement('canvas');   // committed inversions (grayscale mask)
+    const base = document.createElement('canvas');   // committed dark-theme mask (grayscale)
     const stroke = document.createElement('canvas'); // current drag
+    const work = document.createElement('canvas');   // base + stroke combined
     const bctx = base.getContext('2d');
     const sctx = stroke.getContext('2d');
-    let dpr = 1, drawing = false, last = null;
+    const wctx = work.getContext('2d');
+    let dpr = 1, drawing = false, last = null, darkNext = true;
 
-    function fill(ctx) { ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height); }
+    function fill(ctx, c = '#000') { ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = c; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height); }
 
     function resize() {
       dpr = window.devicePixelRatio || 1;
@@ -66,7 +69,7 @@
       const old = document.createElement('canvas');
       old.width = base.width; old.height = base.height;
       old.getContext('2d').drawImage(base, 0, 0);
-      for (const c of [view, base, stroke]) { c.width = w; c.height = h; }
+      for (const c of [view, base, stroke, work]) { c.width = w; c.height = h; }
       fill(bctx); fill(sctx);
       if (old.width) bctx.drawImage(old, 0, 0, w, h);
       render();
@@ -81,11 +84,32 @@
       sctx.fillRect(x - r, y - r, r * 2, r * 2);
     }
 
+    function combine() {
+      wctx.globalCompositeOperation = 'copy';
+      wctx.drawImage(base, 0, 0);
+      if (darkNext) {
+        wctx.globalCompositeOperation = 'lighten';   // paint dark theme
+        wctx.drawImage(stroke, 0, 0);
+      } else {
+        wctx.globalCompositeOperation = 'multiply';  // erase back to light theme: base * (1 - stroke)
+        wctx.drawImage(invStroke(), 0, 0);
+      }
+    }
+
+    const inv = document.createElement('canvas');
+    function invStroke() {
+      inv.width = stroke.width; inv.height = stroke.height;
+      const c = inv.getContext('2d');
+      fill(c, '#fff');
+      c.globalCompositeOperation = 'difference';
+      c.drawImage(stroke, 0, 0);
+      return inv;
+    }
+
     function render() {
-      vctx.globalCompositeOperation = 'source-over';
-      vctx.drawImage(base, 0, 0);
-      vctx.globalCompositeOperation = 'difference'; // base XOR stroke
-      vctx.drawImage(stroke, 0, 0);
+      combine();
+      vctx.globalCompositeOperation = 'copy';
+      vctx.drawImage(work, 0, 0);
     }
 
     function move(x, y) {
@@ -103,10 +127,11 @@
     function end() {
       if (!drawing) return;
       drawing = false; last = null;
-      render();
+      combine();
       bctx.globalCompositeOperation = 'copy';
-      bctx.drawImage(view, 0, 0); // commit result
+      bctx.drawImage(work, 0, 0); // commit
       fill(sctx);
+      darkNext = !darkNext;
       render();
     }
 
